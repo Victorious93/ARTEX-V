@@ -44,8 +44,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               <Link prefetch={false} href="/function/tasks">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <picture className="contents">
-                  <source srcSet="/logo.webp" type="image/webp" />
-                  <img src="/logo.png" alt="ARTEX" width={40} height={40} className="shrink-0" />
+                  <source srcSet="/artex-v-logo.webp" type="image/webp" />
+                  <img src="/artex-v-logo.png" alt="ARTEX-V" width={40} height={40} className="shrink-0 rounded-md" />
                 </picture>
                 <span className="font-semibold text-base">{APP_CONFIG.name}</span>
               </Link>

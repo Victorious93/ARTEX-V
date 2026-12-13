@@ -1,0 +1,72 @@
+/*
+label: Victorious
+value: victorious
+*/
+
+:root[data-theme-preset="victorious"] {
+  --background: #f4f7fc;
+  --foreground: #0b0f1a;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: #ffffff;
+  --popover-foreground: var(--foreground);
+  --primary: #00758f;
+  --primary-foreground: #ffffff;
+  --secondary: #c2189f;
+  --secondary-foreground: #ffffff;
+  --muted: #e8edf6;
+  --muted-foreground: #46506b;
+  --accent: #dcf7fc;
+  --accent-foreground: #064a5a;
+  --destructive: #c2185b;
+  --border: #c9d3e6;
+  --input: #8a96b3;
+  --ring: #00758f;
+  --chart-1: #00758f;
+  --chart-2: #c2189f;
+  --chart-3: #3b5bdb;
+  --chart-4: #b26a00;
+  --chart-5: #2b8a3e;
+  --sidebar: #eaf0f9;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+.dark:root[data-theme-preset="victorious"] {
+  --background: #0b0f1a;
+  --foreground: #e6f1ff;
+  --card: #11172a;
+  --card-foreground: var(--foreground);
+  --popover: #141a2e;
+  --popover-foreground: var(--foreground);
+  --primary: #00e5ff;
+  --primary-foreground: #0b0f1a;
+  --secondary: #ff2bd6;
+  --secondary-foreground: #0b0f1a;
+  --muted: #1a2236;
+  --muted-foreground: #a8b3cf;
+  --accent: #18243d;
+  --accent-foreground: #00e5ff;
+  --destructive: #ff5c8a;
+  --border: #24304d;
+  --input: #34436a;
+  --ring: #00e5ff;
+  --chart-1: #00e5ff;
+  --chart-2: #ff2bd6;
+  --chart-3: #7c8cff;
+  --chart-4: #ffc857;
+  --chart-5: #4ade80;
+  --sidebar: #0d1220;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}

@@ -22,14 +22,10 @@ export type Locale = "tr" | "en" | "fr" | "pt-BR" | "zh-CN" | "vi";
 // and for the static prerender, which has no browser.
 export const DEFAULT_LOCALE: Locale = "en";
 
-export const LOCALES: { code: Locale; label: string }[] = [
-  { code: "tr", label: "Türkçe" },
-  { code: "en", label: "English" },
-  { code: "fr", label: "Français" },
-  { code: "pt-BR", label: "Português" },
-  { code: "zh-CN", label: "简体中文" },
-  { code: "vi", label: "Tiếng Việt" },
-];
+// ARTEX-V (Victorious fork): English is the only selectable UI language. The other
+// dictionaries stay registered below so upstream changes merge cleanly; add a locale
+// back here to offer it again.
+export const LOCALES: { code: Locale; label: string }[] = [{ code: "en", label: "English" }];
 
 const STORAGE_KEY = "artex.locale";
 

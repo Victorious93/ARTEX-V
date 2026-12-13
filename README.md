@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="web/public/logo.svg" width="84" alt="ARTEX logo" />
+<img src="docs/assets/artex-v-logo.jpg" width="180" alt="ARTEX-V logo" />
 
-# ARTEX
+# Victorious ARTEX-V
 
 **Autonomous penetration testing that keeps its receipts.**
 
@@ -10,11 +10,11 @@
 Self-hosted multi-agent offensive security. A planner explores, workers run real tools,
 and every finding stays bound to the assets and HTTP traffic that prove it.
 
-[![Release](https://badgen.net/github/release/BaaRai/ARTEX?label=release&color=6b34db)](https://github.com/BaaRai/ARTEX/releases)
-[![License](https://img.shields.io/github/license/BaaRai/ARTEX?color=6b34db)](LICENSE)
+[![Release](https://badgen.net/github/release/BaaRai/ARTEX?label=upstream%20release&color=00e5ff)](https://github.com/BaaRai/ARTEX/releases)
+[![License](https://img.shields.io/github/license/Victorious93/ARTEX-V?color=ff2bd6)](LICENSE)
 [![X](web/public/x-badge.svg)](https://x.com/racem_m3lm)
-[![CI](https://github.com/BaaRai/ARTEX/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BaaRai/ARTEX/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/BaaRai/ARTEX?color=6b34db)](go.mod)
+[![CI](https://github.com/Victorious93/ARTEX-V/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Victorious93/ARTEX-V/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/Victorious93/ARTEX-V?color=00e5ff)](go.mod)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh)
 
 [Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
@@ -22,6 +22,15 @@ and every finding stays bound to the assets and HTTP traffic that prove it.
 [![Join us on Discord](https://img.shields.io/badge/JOIN%20US%20ON-DISCORD-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh) [![Follow me on X](web/public/x-badge-big.svg)](https://x.com/racem_m3lm)
 
 </div>
+
+---
+
+> **Victorious ARTEX-V** is the Victorious fork of ARTEX.
+> **Fork of [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) (AGPL-3.0).** All credit for the
+> upstream project goes to its authors and contributors; the upstream README follows unchanged.
+>
+> **Authorized use only:** use ARTEX-V only against systems you own or have explicit written
+> authorization to test.
 
 ---
 
@@ -50,8 +59,8 @@ justify it, and every autonomous action passes through scope rules, approval gat
 ## Quick start
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/Victorious93/ARTEX-V.git
+cd ARTEX-V
 cp .env.example .env            # set POSTGRES_PASSWORD, ARTEX_RUNNER_TOKEN (and optionally an LLM key)
 docker compose build artex artex-runner
 docker compose --profile build-only build artex-worker artex-egress-proxy
@@ -381,8 +390,8 @@ worker remains confined to the intent it claimed.
 ### Option 1: one-click install script (recommended)
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/Victorious93/ARTEX-V.git
+cd ARTEX-V
 ./install.sh
 ```
 
@@ -402,8 +411,8 @@ first-run claim), or keep loopback and use a reverse proxy or SSH tunnel.
 Build from a checkout with Docker Compose:
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/Victorious93/ARTEX-V.git
+cd ARTEX-V
 cp .env.example .env            # set POSTGRES_PASSWORD, optionally ANTHROPIC_API_KEY
 docker compose build artex artex-runner
 docker compose --profile build-only build artex-worker artex-egress-proxy

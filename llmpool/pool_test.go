@@ -7,6 +7,7 @@ import (
 	"iter"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -164,24 +165,15 @@ func TestPassResetsCounters(t *testing.T) {
 }
 
 func TestBackoffLadderGrows(t *testing.T) {
-	reg := NewRegistry(nil, nil)
-	var prev time.Duration
-	for i := range 4 {
-		reg.Reset(1)
-		st := State{Trips: i}
-		reg.Restore(1, st)
-		reg.Trip(1, "402", true)
-		d := time.Until(reg.Get(1).OpenUntil)
-		// Non-decreasing, with a second of slack: the ladder plateaus at its last
-		// rung, and each Trip stamps its own time.Now().
-		if i > 0 && d < prev-time.Second {
-			t.Fatalf("trip #%d cools for %v, shorter than the previous %v", i+1, d, prev)
+	synctest.Test(t, func(t *testing.T) {
+		reg := NewRegistry(nil, nil)
+		for i, want := range []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 30 * time.Minute} {
+			if !reg.Trip(1, "402", true) || reg.Get(1).Trips != i+1 {
+				t.Fatalf("trip #%d: state = %+v", i+1, reg.Get(1))
+			}
+			checkCooldown(t, reg, want)
 		}
-		prev = d
-	}
-	if prev < 25*time.Minute {
-		t.Fatalf("ladder tops out at %v, want ~30m", prev)
-	}
+	})
 }
 
 // The safety rule: once output has reached the caller, a mid-stream failure must
@@ -380,5 +372,61 @@ func TestTrimErrKeepsValidUTF8(t *testing.T) {
 	}
 	if !strings.HasSuffix(got, "…") || len(got) > 300+len("…") {
 		t.Fatalf("trimErr = %q (%d bytes), want at most 300 bytes plus …", got, len(got))
+	}
+}
+
+// The window filter must charge the response budget as well as the prompt. A
+// profile whose window cannot hold prompt + max_tokens rejects the call with a
+// 400, and shouldFailover never retries a 400, so the request would fail
+// outright instead of moving to the profile that can hold it.
+func TestWindowFilterChargesMaxTokens(t *testing.T) {
+	small, big := okProv("small", "s"), okProv("big", "b")
+	ms := member(1, "small", 10, small)
+	ms.WindowTokens = 20_000
+	mb := member(2, "big", 5, big)
+	mb.WindowTokens = 1_000_000
+	p := New([]*Member{ms, mb}, NewRegistry(nil, nil))
+
+	// ~16K prompt tokens (56K chars at the estimator's ~3.5 chars/token) plus an
+	// 8K response cap is 24K, which no 20K window can hold.
+	req := llm.CompletionRequest{
+		Messages:  []llm.Message{llm.UserText(strings.Repeat("x", 56_000))},
+		MaxTokens: 8192,
+	}
+	got, err := drain(p.Stream(context.Background(), req))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != "b" {
+		t.Fatalf("text=%q, want the large-window member to serve it", got)
+	}
+	if small.calls != 0 {
+		t.Fatalf("sent a request whose prompt+max_tokens cannot fit the window (calls=%d)", small.calls)
+	}
+}
+
+// A provider content/safety refusal (HTTP 400 with a known refusal code) fails
+// over, because a different model may accept the same request; a malformed 400
+// or a request-shape 400 that merely contains "safety" does not.
+func TestShouldFailoverContentPolicy(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"openai cyber_policy", fmt.Errorf(`openai: status 400: {"error":{"code":"cyber_policy"}}`), true},
+		{"openai moderation", fmt.Errorf("openai: status 400: content_policy_violation"), true},
+		{"openai invalid_prompt", fmt.Errorf(`openai: status 400: {"code":"invalid_prompt"}`), true},
+		{"azure content_filter", fmt.Errorf(`azure: status 400: {"code":"content_filter"}`), true},
+		{"openai safety_identifier param", fmt.Errorf("openai: status 400: Unknown parameter: 'safety_identifier'"), false},
+		{"gemini safety_settings param", fmt.Errorf("gemini: status 400: invalid safety_settings"), false},
+		{"plain malformed 400", fmt.Errorf("openai: status 400: bad request"), false},
+		{"500 still fails over", fmt.Errorf("openai: status 500: down"), true},
+	}
+	for _, c := range cases {
+		if got := shouldFailover(ctx, c.err); got != c.want {
+			t.Errorf("%s: shouldFailover=%v, want %v", c.name, got, c.want)
+		}
 	}
 }

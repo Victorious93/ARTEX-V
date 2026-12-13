@@ -165,8 +165,14 @@ func DecorateTool(t actool.CoreTool, desc string, schema map[string]any) actool.
 	if len(schema) == 0 {
 		schema = t.InputSchema()
 	}
+	if t.Name() == "list_goals" {
+		schema = listGoalsSchema()
+	}
 	if t.Name() == "record_fact" {
 		schema = RepairRecordFactSchema(schema)
+	}
+	if t.Name() == "record_coverage" {
+		schema = repairCoverageSchema(schema)
 	}
 	return &overriddenTool{CoreTool: t, desc: desc, schema: schema}
 }

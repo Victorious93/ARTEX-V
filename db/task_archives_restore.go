@@ -2,15 +2,47 @@ package db
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
 )
+
+var dreamerArchiveTables = [...]string{"task_dreamer_state", "task_dreamer_activity", "task_dreamer_batches"}
+
+// An archived task has no live settings row. Serialize with restore so late
+// usage lands either in the archive metadata or in the restored row, once.
+func (d *DB) recordLateDreamerUsage(ctx context.Context, taskID int64, input, output int) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var archived bool
+	err = tx.QueryRowContext(ctx, `SELECT t.archived_at IS NOT NULL FROM task_archives a
+JOIN tasks t ON t.id=a.task_id WHERE a.task_id=$1 FOR UPDATE OF a,t`, taskID).Scan(&archived)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	query := `UPDATE task_dreamer_state SET input_tokens=input_tokens+$2,output_tokens=output_tokens+$3 WHERE task_id=$1`
+	if archived {
+		query = `UPDATE task_archives SET aggregate_stats=aggregate_stats || jsonb_build_object(
+'dreamer_late_input',COALESCE((aggregate_stats->>'dreamer_late_input')::bigint,0)+$2,
+'dreamer_late_output',COALESCE((aggregate_stats->>'dreamer_late_output')::bigint,0)+$3)
+WHERE task_id=$1 AND data_counts->>'task_dreamer_state'='1'`
+	}
+	var updated int64
+	if err := tx.QueryRowContext(ctx, query+" RETURNING task_id", taskID, input, output).Scan(&updated); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
 // CompleteTaskArchive performs the hot-store compaction only after the external
 // package has been fully written and checksummed. The task/exploration rows remain
@@ -49,6 +81,27 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	}
 	if state != Archiving || taskID != snapshot.TaskID || expID != snapshot.ExplorationID {
 		return fmt.Errorf("%w: archive snapshot identity/state mismatch", ErrTaskArchiveState)
+	}
+	// A setting or late usage charge may have committed while the package was
+	// being written. Roll back compaction rather than discard a newer value.
+	current, _, err := queryArchiveRows(tx, archiveDreamerState+" FOR UPDATE", taskID)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, snapshot.Tables["task_dreamer_state"]) {
+		return fmt.Errorf("%w: Dreamer settings changed during archive", ErrTaskArchiveState)
+	}
+	for _, table := range dreamerArchiveTables {
+		if len(snapshot.Tables[table]) == 0 {
+			return fmt.Errorf("%w: missing %s", ErrTaskArchiveFormatMismatch, table)
+		}
+		res, err := tx.Exec("DELETE FROM "+table+" WHERE task_id=$1", taskID)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != snapshot.DataCounts[table] {
+			return fmt.Errorf("%w: %s changed during archive", ErrTaskArchiveState, table)
+		}
 	}
 	var dependent int64
 	err = tx.QueryRow(`SELECT child.id FROM task_relations relation
@@ -92,6 +145,7 @@ WHERE relation.source_task_id=$1 LIMIT 1`, taskID).Scan(&dependent)
 		{`DELETE FROM task_asset_links WHERE task_id=$1`, []any{taskID}},
 		{`DELETE FROM task_llm_profiles WHERE task_id=$1`, []any{taskID}},
 		{`DELETE FROM task_scope WHERE task_id=$1`, []any{taskID}},
+		{`DELETE FROM planner_progress WHERE exploration_id=$1`, []any{expID}},
 		{`DELETE FROM task_constraints WHERE exploration_id=$1`, []any{expID}},
 		{`DELETE FROM activity WHERE exploration_id=$1`, []any{expID}},
 		{`DELETE FROM exploration_nodes WHERE exploration_id=$1`, []any{expID}},
@@ -186,9 +240,11 @@ func (d *DB) restoreTaskArchive(
 	}
 	var taskID, expID int64
 	var state string
-	if err := tx.QueryRow(`SELECT archive.task_id,task.exploration_id,archive.state
+	var hasDreamer bool
+	if err := tx.QueryRow(`SELECT archive.task_id,task.exploration_id,archive.state,
+archive.data_counts ? 'task_dreamer_state'
 FROM task_archives archive JOIN tasks task ON task.id=archive.task_id
-WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID, &state); err != nil {
+WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID, &state, &hasDreamer); err != nil {
 		return nil, err
 	}
 	if state != Restoring || taskID != snapshot.TaskID || expID != snapshot.ExplorationID {
@@ -231,6 +287,41 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	if err := restoreTaskStub(tx, taskRow, taskID, remainingTimeoutSeconds); err != nil {
 		return nil, err
 	}
+	missing := 0
+	for _, table := range dreamerArchiveTables {
+		raw, present := snapshot.Tables[table]
+		count, counted := snapshot.DataCounts[table]
+		if !present && !counted {
+			missing++
+			continue
+		}
+		if !present || !counted {
+			return nil, fmt.Errorf("%w: incomplete %s", ErrTaskArchiveFormatMismatch, table)
+		}
+		// Restrict every row to the archived task, including its opt-in.
+		query := "INSERT INTO " + table + " SELECT * FROM json_populate_recordset(NULL::" + table + ",$1::json) WHERE task_id=$2"
+		if table == "task_dreamer_state" {
+			query += " AND lease_token='' AND lease_until IS NULL"
+		}
+		res, err := tx.Exec(query, string(raw), taskID)
+		if err != nil {
+			return nil, fmt.Errorf("restore %s: %w", table, err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n != count {
+			return nil, fmt.Errorf("%w: invalid %s rows", ErrTaskArchiveFormatMismatch, table)
+		}
+	}
+
+	// Legacy archives omit the entire group, including all three counts.
+	if missing != 0 && (hasDreamer || missing != len(dreamerArchiveTables)) {
+		return nil, fmt.Errorf("%w: incomplete Dreamer archive", ErrTaskArchiveFormatMismatch)
+	}
+	if _, err := tx.Exec(`UPDATE task_dreamer_state s SET
+input_tokens=s.input_tokens+(a.aggregate_stats->>'dreamer_late_input')::bigint,
+output_tokens=s.output_tokens+(a.aggregate_stats->>'dreamer_late_output')::bigint
+FROM task_archives a WHERE a.id=$1 AND a.task_id=s.task_id AND a.aggregate_stats ? 'dreamer_late_input'`, archiveID); err != nil {
+		return nil, err
+	}
 
 	remappedTables, err := remapArchiveAssetReferences(snapshot.Tables, assetMap)
 	if err != nil {
@@ -246,6 +337,11 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 		if err := insertArchiveRows(tx, table, remappedTables[table]); err != nil {
 			return nil, fmt.Errorf("restore %s: %w", table, err)
 		}
+	}
+	// Archives can predate migration 0016. Repair the graph and its digests
+	// before any restored node becomes visible to readers.
+	if _, err := tx.Exec(`SELECT repair_legacy_fact_captures($1)`, expID); err != nil {
+		return nil, fmt.Errorf("restore fact provenance: %w", err)
 	}
 	if warning, err := restoreTaskRelations(tx, taskID, remappedTables["task_relations"]); err != nil {
 		return nil, err
@@ -566,9 +662,7 @@ func findArchiveAssetNaturalID(tx *sql.Tx, row map[string]any) (int64, bool, err
 
 func remapArchiveAssetReferences(tables map[string]json.RawMessage, mapping map[int64]int64) (map[string]json.RawMessage, error) {
 	out := make(map[string]json.RawMessage, len(tables))
-	for name, raw := range tables {
-		out[name] = raw
-	}
+	maps.Copy(out, tables)
 	for _, table := range []string{"exploration_anchors", "task_asset_links"} {
 		rows, err := decodeArchiveRows(tables[table])
 		if err != nil {
@@ -645,6 +739,9 @@ func restoreTaskScopes(tx *sql.Tx, raw json.RawMessage) ([]string, error) {
 		if companyID, ok := jsonInt64(row["company_id"]); ok && companyID > 0 && !rowExists(tx, "companies", companyID) {
 			warnings = append(warnings, fmt.Sprintf("company %d has been deleted; associated scope skipped", companyID))
 			continue
+		}
+		if _, ok := row["approved_by_operator"]; !ok {
+			row["approved_by_operator"] = false
 		}
 		kept = append(kept, row)
 	}

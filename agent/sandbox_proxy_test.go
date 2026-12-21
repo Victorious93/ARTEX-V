@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/sandbox"
 )
 
@@ -18,6 +19,8 @@ type proxyHostsRunner struct{ hosts []string }
 func (r proxyHostsRunner) Exec(context.Context, string, sandbox.ExecRequest) (sandbox.ExecResponse, error) {
 	return sandbox.ExecResponse{ProxyHosts: r.hosts}, nil
 }
+
+func (r proxyHostsRunner) CancelExec(context.Context, string, string) error { return nil }
 
 // execReportingProxy runs one sandboxed command for taskID through a runner
 // that reports the task's egress proxy address, as artex-runner does.
@@ -151,5 +154,30 @@ func TestSandboxProxyNeverTaskScopePG(t *testing.T) {
 	want := map[string]bool{"203.0.113.7/32": true, app: true, intent: true}
 	if len(got) != len(want) || !got["203.0.113.7/32"] || !got[app] || !got[intent] {
 		t.Fatalf("scope = %v, want %v", got, want)
+	}
+}
+
+func TestADBEndpointNotWrittenByAutoScopeFilter(t *testing.T) {
+	t.Setenv(intercept.ADBEndpointsEnv, "192.168.1.50:5555,tcp:127.0.0.1:5037")
+	for _, exempt := range []string{
+		"192.168.1.50:5555",
+		"tcp:192.168.1.50:5555",
+		"http://192.168.1.50:5555/",
+		"127.0.0.1:5037",
+	} {
+		if got := notSandboxProxy(9005, exempt); got != "" {
+			t.Errorf("notSandboxProxy(%q) = %q, want empty", exempt, got)
+		}
+	}
+	// Different port or bare IP on the same host is not silently dropped.
+	for _, keep := range []string{
+		"http://192.168.1.50:8080/",
+		"192.168.1.50",
+		"192.168.1.51:5555",
+		"https://app.example.com/",
+	} {
+		if got := notSandboxProxy(9005, keep); got != keep {
+			t.Errorf("notSandboxProxy(%q) = %q, want %q", keep, got, keep)
+		}
 	}
 }

@@ -27,6 +27,6 @@ For a UI change, run in `web/`: `npm ci`, `npx biome ci .`, `npx tsc --noEmit`, 
 
 ## Where it stands
 
-Synced with upstream `ad8d12f8` on 2026-12-13, branding merged the same day, CI green on `main`. The fork publishes no releases of its own.
+Synced with upstream `521e0121` (v0.7.2) on 2026-12-21, after the 2026-12-13 sync to `ad8d12f8` and branding merge, CI green on `main`. The fork publishes no releases of its own.
 
 *Victorious Framework*

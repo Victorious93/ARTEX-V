@@ -8,7 +8,7 @@ add it later in the UI.
 | --- | --- | --- |
 | One-click script | Docker with Compose v2, or Go 1.26 and Node 22 | You want the script to choose Docker or a local build |
 | Docker Compose | Docker Engine 24+ or Docker Desktop, Compose v2, buildx | You want to see and control every step |
-| Prebuilt binary or source build | Go 1.26, Node 22, an existing PostgreSQL | You cannot run Docker or want a single binary |
+| Prebuilt binary or source build | Go 1.26, Node 22, an existing PostgreSQL, Linux started as root | You cannot run Docker or want a single binary |
 
 ## Requirements
 
@@ -49,13 +49,25 @@ docker compose logs artex | grep "Setup token"
 ```bash
 git clone https://github.com/BaaRai/ARTEX.git
 cd ARTEX
-cp .env.example .env            # set POSTGRES_PASSWORD, optionally an LLM key
+[ -f .env ] || cp .env.example .env   # set POSTGRES_PASSWORD, optionally an LLM key
 # set ARTEX_RUNNER_TOKEN too: Compose refuses to start while it is empty
 # (openssl rand -hex 32)
 docker compose build artex artex-runner
 docker compose --profile build-only build artex-worker artex-egress-proxy
 docker compose up -d
 docker compose logs artex | grep "Setup token"
+```
+
+`ARTEX_RUNNER_TOKEN` is empty in `.env.example` on purpose: it is a secret shared by the panel and
+the runner, so each installation needs its own value. Paste what `openssl rand -hex 32` prints after
+`ARTEX_RUNNER_TOKEN=` before the first `docker compose` command. In PowerShell, where `cp` and
+`openssl` may be missing, the same two steps are:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }   # keeps an existing .env
+$b = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+-join ($b | ForEach-Object { $_.ToString('x2') })   # paste the output after ARTEX_RUNNER_TOKEN=
 ```
 
 The two build commands are both needed: `artex-worker` and `artex-egress-proxy` are build-only
@@ -125,6 +137,19 @@ not the console afterwards.
 
 ## Troubleshooting
 
+### `required variable ARTEX_RUNNER_TOKEN is missing a value`
+
+Compose stops before it builds or starts anything because `.env` is missing or its
+`ARTEX_RUNNER_TOKEN=` line is empty. `.env.example` ships no token, and only `install.sh` and
+`update.sh` generate one. Run Compose from the checkout, create `.env` if it does not exist, and set
+the token as shown in [Option 2](#option-2-docker-compose-manual), which has the PowerShell commands
+for Windows. Paste the printed value itself: Compose runs no command it finds in `.env`, so a line
+such as `ARTEX_RUNNER_TOKEN=$(openssl rand -hex 32)` is refused at start.
+
+If `.env` holds a token and the message stays, the shell has an empty `ARTEX_RUNNER_TOKEN` of its
+own, and Compose reads the shell before `.env`. Remove it with `unset ARTEX_RUNNER_TOKEN`, or
+`Remove-Item Env:ARTEX_RUNNER_TOKEN` in PowerShell.
+
 ### `http://localhost:8787` does not answer
 
 1. `docker compose ps` must show `postgres` and `artex` as running, not restarting.
@@ -161,6 +186,21 @@ Install the buildx plugin:
 - Debian/Ubuntu: `sudo apt-get install docker-buildx-plugin`
 - Fedora: `sudo dnf install docker-buildx-plugin`
 - macOS with Colima: `brew install docker-buildx`
+
+### A local build stops with `agent isolation self-test failed`
+
+A binary started outside Docker (`./install.sh` option 2, `./start.sh`, `./artex`) runs agent
+processes as an unprivileged executor (uid 10001), and startup is fail-closed when that isolation
+cannot be checked:
+
+- `the server is not root` or `the privilege drop is off`: start ARTEX as root, for example
+  `sudo ./start.sh`.
+- `the probe did not run through the Bash shim: exit status 126 ... Permission denied`: the key
+  directory is the directory of the `artex` binary, which the server makes 0700, so the executor
+  cannot run the binary. Builds from this checkout default to `keys/` next to the binary. With an
+  older build, start it with `ARTEX_JWT_KEY_DIR="$PWD/keys"`, after moving any existing `jwt.key` and
+  `secret.key` into `keys/` (without `secret.key` the stored secrets cannot be decrypted), and
+  `chmod 755` the binary's directory once.
 
 ### `fork/exec /usr/bin/bash: no such file or directory`
 
